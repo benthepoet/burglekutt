@@ -14,6 +14,7 @@ from map_model import (
     empty_screen,
     empty_world,
     place_world_screen,
+    remap_links_for_resized_screen,
     remap_screens_for_removed_supertile,
     remap_world_for_removed_screen,
     rename_screen_in_links,
@@ -21,6 +22,7 @@ from map_model import (
     resize_world,
     set_screen_cell,
     unused_screen_name,
+    validate_new_link,
     validate_unique_screen_name,
 )
 from tile_model import (
@@ -206,10 +208,42 @@ class Project:
         self.notify(ChangeEvent(ChangeEvent.SCREEN_CHANGED, index))
 
     def resize_screen_at(self, index, width, height):
+        """Resize a screen; links from it keep their (col, row) or are dropped."""
         screen = self.get_screen(index)
+        old_width = screen["width"]
         resize_screen(screen, width, height)
+        dropped = remap_links_for_resized_screen(
+            self.world, screen["name"], old_width, width, height
+        )
         self.notify(ChangeEvent(ChangeEvent.SCREEN_CHANGED, index))
-        return screen
+        self.notify(ChangeEvent(ChangeEvent.WORLD_CHANGED))
+        return dropped
+
+    def get_link(self, index):
+        links = self.world["links"]
+        if index < 0 or index >= len(links):
+            raise IndexError("link index out of range")
+        return links[index]
+
+    def add_link(self, link):
+        """Validate and append a link; returns its index."""
+        link = dict(link)
+        validate_new_link(link, self.screens, self.world["links"])
+        self.world["links"].append(link)
+        self.notify(ChangeEvent(ChangeEvent.WORLD_CHANGED))
+        return len(self.world["links"]) - 1
+
+    def update_link(self, index, link):
+        self.get_link(index)
+        link = dict(link)
+        validate_new_link(link, self.screens, self.world["links"], skip_index=index)
+        self.world["links"][index] = link
+        self.notify(ChangeEvent(ChangeEvent.WORLD_CHANGED))
+
+    def remove_link(self, index):
+        self.get_link(index)
+        del self.world["links"][index]
+        self.notify(ChangeEvent(ChangeEvent.WORLD_CHANGED))
 
     def set_active_tile_image_index(self, index):
         if index < 0 or index >= len(self.tile_images):

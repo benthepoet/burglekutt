@@ -107,11 +107,10 @@ Export labels: `WORLD`, `LINKS`
 - Define connections (doors, stairs, edges)
 - Link editor: source → destination → type
 - Validate referential integrity (valid screen names)
-- Export `LINKS` label
 
 ### Phase 5: Export
 
-- ASM export for screen grids and link tables
+- ASM export for screen grids and link tables (`LINKS` label moved here from Phase 4)
 - Binary export for screen/world data
 
 ### Phase 6: Polish

@@ -6,6 +6,7 @@ from tkinter import messagebox, simpledialog, ttk
 import shortcuts
 import theme
 from composite import resolve_supertile_pixels
+from link_dialog import LinkDialog, link_summary
 from map_model import (
     EMPTY_SCREEN_CELL,
     EMPTY_WORLD_CELL,
@@ -13,7 +14,9 @@ from map_model import (
     SCREEN_MAX_WIDTH,
     WORLD_MAX_HEIGHT,
     WORLD_MAX_WIDTH,
+    links_dropped_by_screen_resize,
     links_for_screen,
+    links_from_screen_cell,
     unused_screen_name,
     world_cell_of_screen,
 )
@@ -23,6 +26,7 @@ from supertile_picker import SupertilePickerWindow
 from tile_model import SUPERTILE_PIXEL_HEIGHT, SUPERTILE_PIXEL_WIDTH
 
 SCREEN_PIXEL_SCALE = 2
+LINK_BADGES = {"door": "D", "stairs": "S", "edge": "E"}
 WORLD_CELL_WIDTH = 96
 WORLD_CELL_HEIGHT = 72
 WORLD_CELL_FILL = "#FFFFFF"
@@ -63,6 +67,21 @@ def dropped_cells_on_resize(grid, width, height):
         if index % old_width >= width or index // old_width >= height:
             count += 1
     return count
+
+
+def open_link_dialog(parent, project, link_index=None, initial=None):
+    """Add a link (link_index None) or edit an existing one via LinkDialog."""
+    if link_index is None:
+        dialog = LinkDialog(parent, project.screens, project.add_link, "Add Link", initial)
+    else:
+        dialog = LinkDialog(
+            parent,
+            project.screens,
+            lambda link: project.update_link(link_index, link),
+            "Edit Link",
+            project.get_link(link_index),
+        )
+    return dialog.show()
 
 
 class _MapEditorShell:
@@ -215,13 +234,14 @@ class ScreenEditorWindow(_MapEditorShell):
     TITLE = "burglekutt — Screen"
     WINDOW_BG = theme.MAP_EDITOR_WINDOW_BG
     PANEL_TEXT = "Screen"
-    ABOUT = "burglekutt — TI-99 screen editor\nPhase 2: screen editor"
+    ABOUT = "burglekutt — TI-99 screen editor\nPhase 4: screen links"
 
     REDRAW_EVENTS = (
         ChangeEvent.TILE_CHANGED,
         ChangeEvent.METATILE_CHANGED,
         ChangeEvent.SUPERTILE_CHANGED,
         ChangeEvent.ACTIVE_SCREEN_CHANGED,
+        ChangeEvent.WORLD_CHANGED,
         ChangeEvent.PROJECT_LOADED,
     )
     CLOSE_PICKER_EVENTS = (ChangeEvent.PROJECT_LOADED, ChangeEvent.ACTIVE_SCREEN_CHANGED)
@@ -266,6 +286,7 @@ class ScreenEditorWindow(_MapEditorShell):
         )
         self.canvas.pack(anchor=tk.NW)
         self.canvas.bind("<Button-1>", self._on_left_click)
+        self.canvas.bind("<Control-Button-1>", self._on_ctrl_click)
         self.canvas.bind("<Button-3>", self._on_right_click)
         self.canvas.bind("<Motion>", self._on_motion)
         self.canvas.bind("<Leave>", self._on_leave)
@@ -302,7 +323,28 @@ class ScreenEditorWindow(_MapEditorShell):
                 outline=theme.CANVAS_GRID_OUTLINE,
             )
         self._photos = list(photos_by_index.values())
+        self._draw_link_badges()
         self._draw_hover()
+
+    def _draw_link_badges(self):
+        screen = self._screen
+        cell_w = SUPERTILE_PIXEL_WIDTH * self.scale
+        cell_h = SUPERTILE_PIXEL_HEIGHT * self.scale
+        for link in self.project.world["links"]:
+            if link["from"] != screen["name"] or link["position"] >= len(screen["cells"]):
+                continue
+            x0 = (link["position"] % screen["width"]) * cell_w + 4
+            y0 = (link["position"] // screen["width"]) * cell_h + 4
+            self.canvas.create_rectangle(
+                x0, y0, x0 + 18, y0 + 18, fill=theme.ACCENT_BORDER, outline="#FFFFFF"
+            )
+            self.canvas.create_text(
+                x0 + 9,
+                y0 + 9,
+                text=LINK_BADGES.get(link["type"], "?"),
+                fill="#FFFFFF",
+                font=("Arial", 9, "bold"),
+            )
 
     def _draw_hover(self):
         self.canvas.delete("hover")
@@ -336,6 +378,22 @@ class ScreenEditorWindow(_MapEditorShell):
         cell_index = self._cell_at_event(event)
         if cell_index is not None:
             self._assign(cell_index, None)
+
+    def _on_ctrl_click(self, event):
+        """Add a link from this cell, or edit the one already there."""
+        cell_index = self._cell_at_event(event)
+        if cell_index is None:
+            return "break"
+        name = self._screen["name"]
+        existing = links_from_screen_cell(self.project.world, name, cell_index)
+        if existing:
+            link_index = self.project.world["links"].index(existing[0])
+            open_link_dialog(self.root, self.project, link_index=link_index)
+        else:
+            open_link_dialog(
+                self.root, self.project, initial={"from": name, "position": cell_index}
+            )
+        return "break"
 
     def _on_motion(self, event):
         cell_index = self._cell_at_event(event)
@@ -415,9 +473,19 @@ class ScreenEditorWindow(_MapEditorShell):
         if height is None:
             return
         dropped = dropped_cells_on_resize(screen, width, height)
-        if dropped and not messagebox.askyesno(
+        dropped_links = len(
+            links_dropped_by_screen_resize(
+                self.project.world, screen["name"], screen["width"], width, height
+            )
+        )
+        losses = []
+        if dropped:
+            losses.append("{} placed supertile(s)".format(dropped))
+        if dropped_links:
+            losses.append("{} link(s)".format(dropped_links))
+        if losses and not messagebox.askyesno(
             "Set Dimensions",
-            "Shrinking the screen discards {} placed supertile(s). Continue?".format(dropped),
+            "Shrinking the screen discards {}. Continue?".format(" and ".join(losses)),
             parent=self.root,
         ):
             return
@@ -440,6 +508,8 @@ class ScreenEditorWindow(_MapEditorShell):
             else:
                 label = "{} {}".format(value, self.project.supertiles[value]["name"])
             parts.append("Cell {}: {}".format(self._hover_cell, label))
+            for link in links_from_screen_cell(self.project.world, screen["name"], self._hover_cell):
+                parts.append("{} → {}".format(link["type"], link["to"]))
         elif not self.project.supertiles:
             parts.append("Add supertiles in the tile editor to place them")
         return "  ·  ".join(parts)
@@ -468,7 +538,7 @@ class WorldEditorWindow(_MapEditorShell):
     TITLE = "burglekutt — World"
     WINDOW_BG = theme.WORLD_EDITOR_WINDOW_BG
     PANEL_TEXT = "World"
-    ABOUT = "burglekutt — TI-99 world editor\nPhase 3: world editor"
+    ABOUT = "burglekutt — TI-99 world editor\nPhase 4: screen links"
 
     REFRESH_EVENTS = (
         ChangeEvent.SCREEN_CHANGED,
@@ -497,13 +567,22 @@ class WorldEditorWindow(_MapEditorShell):
         menubar.add_cascade(label="World", menu=world_menu)
         world_menu.add_command(label="Set Dimensions…", command=self._set_dimensions)
 
+        links_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Links", menu=links_menu)
+        links_menu.add_command(label="Add…", command=self._add_link)
+        links_menu.add_command(label="Edit…", command=self._edit_link)
+        links_menu.add_command(label="Remove", command=self._remove_link)
+
     def _build_layout(self):
         content = tk.Frame(self._main_frame, bg=self._window_bg)
         theme.register_frame(content, self.root, self._window_bg)
         content.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
 
-        left = ttk.Labelframe(content, text="Screens", padding=8, style=self._styles.labelframe)
-        left.pack(side=tk.LEFT, fill=tk.Y)
+        left_col = tk.Frame(content, bg=self._window_bg)
+        theme.register_frame(left_col, self.root, self._window_bg)
+        left_col.pack(side=tk.LEFT, fill=tk.Y)
+        left = ttk.Labelframe(left_col, text="Screens", padding=8, style=self._styles.labelframe)
+        left.pack(fill=tk.BOTH, expand=True)
         list_frame = ttk.Frame(left, style=self._styles.frame)
         list_frame.pack(fill=tk.BOTH, expand=True)
         list_scroll = ttk.Scrollbar(list_frame, orient=tk.VERTICAL, style=self._styles.scrollbar)
@@ -531,6 +610,26 @@ class WorldEditorWindow(_MapEditorShell):
             ttk.Button(buttons, text=text, command=command, style=self._styles.button).pack(
                 side=tk.LEFT, padx=(0, 4)
             )
+
+        self._links_panel = ttk.Labelframe(
+            left_col, text="Links", padding=8, style=self._styles.labelframe
+        )
+        self._links_panel.pack(fill=tk.X, pady=(8, 0))
+        self._link_list = tk.Listbox(self._links_panel, width=30, height=6, exportselection=False)
+        self._link_list.pack(fill=tk.X)
+        self._link_list.bind("<Double-Button-1>", self._edit_link)
+        self._link_list.bind("<Delete>", self._remove_link)
+        self._link_rows = []
+        link_buttons = ttk.Frame(self._links_panel, style=self._styles.frame)
+        link_buttons.pack(fill=tk.X, pady=(8, 0))
+        for text, command in (
+            ("Add…", self._add_link),
+            ("Edit…", self._edit_link),
+            ("Remove", self._remove_link),
+        ):
+            ttk.Button(
+                link_buttons, text=text, command=command, style=self._styles.button
+            ).pack(side=tk.LEFT, padx=(0, 4))
 
         self._world_panel = ttk.Labelframe(
             content, text="World", padding=8, style=self._styles.labelframe
@@ -639,10 +738,23 @@ class WorldEditorWindow(_MapEditorShell):
             tags="hover",
         )
 
+    def _refresh_link_list(self):
+        name = self.project.get_active_screen()["name"]
+        self._links_panel.configure(text="Links: {}".format(name))
+        self._link_list.delete(0, tk.END)
+        self._link_rows = []
+        for index, link in enumerate(self._world["links"]):
+            if name in (link["from"], link["to"]):
+                self._link_rows.append(index)
+                self._link_list.insert(
+                    tk.END, link_summary(link, self.project.screens, perspective=name)
+                )
+
     def _refresh(self):
         if self._hover_cell is not None and self._hover_cell >= len(self._world["cells"]):
             self._hover_cell = None
         self._refresh_screen_list()
+        self._refresh_link_list()
         self._redraw()
         self._update_status()
 
@@ -779,6 +891,43 @@ class WorldEditorWindow(_MapEditorShell):
             self.project.remove_screen(index)
         except (IndexError, ValueError) as exc:
             messagebox.showerror("Remove Screen", str(exc), parent=self.root)
+
+    # --- Links ---------------------------------------------------------------
+
+    def _selected_link_index(self):
+        selection = self._link_list.curselection()
+        if not selection:
+            return None
+        row = int(selection[0])
+        if row >= len(self._link_rows):
+            return None
+        return self._link_rows[row]
+
+    def _add_link(self, _event=None):
+        open_link_dialog(self.root, self.project, initial={
+            "from": self.project.get_active_screen()["name"],
+        })
+
+    def _edit_link(self, _event=None):
+        index = self._selected_link_index()
+        if index is None:
+            messagebox.showinfo("Edit Link", "Select a link first.", parent=self.root)
+            return
+        open_link_dialog(self.root, self.project, link_index=index)
+
+    def _remove_link(self, _event=None):
+        index = self._selected_link_index()
+        if index is None:
+            messagebox.showinfo("Remove Link", "Select a link first.", parent=self.root)
+            return
+        link = self.project.get_link(index)
+        if not messagebox.askyesno(
+            "Remove Link",
+            "Remove link {}?".format(link_summary(link, self.project.screens)),
+            parent=self.root,
+        ):
+            return
+        self.project.remove_link(index)
 
     # --- Status and events -------------------------------------------------
 

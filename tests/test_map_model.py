@@ -15,7 +15,12 @@ from map_model import (
     WORLD_MAX_WIDTH,
     empty_screen,
     empty_world,
+    links_dropped_by_screen_resize,
     links_for_screen,
+    links_from_screen_cell,
+    make_link,
+    remap_links_for_resized_screen,
+    validate_new_link,
     place_world_screen,
     remap_world_for_removed_screen,
     rename_screen_in_links,
@@ -203,6 +208,29 @@ class TestWorld(unittest.TestCase):
         self.assertEqual([(l["from"], l["to"]) for l in world["links"]], [("A", "Z"), ("Z", "Z")])
         self.assertEqual(len(links_for_screen(world, "Z")), 2)
         self.assertEqual(len(links_for_screen(world, "A")), 1)
+
+    def test_validate_new_link_rejects_second_link_from_same_cell(self):
+        links = [_link(position=3)]
+        validate_new_link(_link(position=4), self.screens, links)
+        with self.assertRaises(ValueError):
+            validate_new_link(_link(position=3, to="A"), self.screens, links)
+        validate_new_link(_link(position=3, to="A"), self.screens, links, skip_index=0)
+        with self.assertRaises(ValueError):
+            validate_new_link(_link(type="warp"), self.screens, [])
+
+    def test_remap_links_for_resized_screen(self):
+        world = empty_world()
+        world["links"] = [
+            make_link("A", "B", "door", 5),   # col 1, row 1 of 4-wide
+            make_link("A", "B", "edge", 3),   # col 3, row 0
+            make_link("B", "A", "stairs", 1),
+        ]
+        self.assertEqual(len(links_dropped_by_screen_resize(world, "A", 4, 3, 3)), 1)
+        dropped = remap_links_for_resized_screen(world, "A", 4, 3, 3)
+        self.assertEqual([l["position"] for l in dropped], [3])
+        self.assertEqual(world["links"][0]["position"], 4)  # col 1, row 1 of 3-wide
+        self.assertEqual(world["links"][1], make_link("B", "A", "stairs", 1))
+        self.assertEqual(links_from_screen_cell(world, "A", 4), [world["links"][0]])
 
     def test_world_validates_links(self):
         world = empty_world()

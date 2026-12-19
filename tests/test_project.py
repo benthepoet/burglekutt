@@ -210,6 +210,25 @@ class TestProject(unittest.TestCase):
         self.assertEqual(project.add_screen(), 1)
         self.assertEqual(project.screens[1]["name"], "SCREEN01")
 
+    def test_link_crud_and_resize_remap(self):
+        project = Project()
+        project.add_screen("CAVE")
+        index = project.add_link({"from": "SCREEN00", "to": "CAVE", "type": "door", "position": 5})
+        project.add_link({"from": "SCREEN00", "to": "CAVE", "type": "edge", "position": 3})
+        with self.assertRaises(ValueError):
+            project.add_link({"from": "SCREEN00", "to": "CAVE", "type": "door", "position": 5})
+        with self.assertRaises(ValueError):
+            project.add_link({"from": "SCREEN00", "to": "NOPE", "type": "door", "position": 0})
+        project.update_link(index, {"from": "SCREEN00", "to": "CAVE", "type": "stairs", "position": 5})
+        self.assertEqual(project.get_link(index)["type"], "stairs")
+        dropped = project.resize_screen_at(0, 3, 3)
+        self.assertEqual([link["position"] for link in dropped], [3])
+        self.assertEqual(project.world["links"][0]["position"], 4)
+        project.remove_link(0)
+        self.assertEqual(project.world["links"], [])
+        with self.assertRaises(IndexError):
+            project.remove_link(0)
+
     def test_reset_restores_default_screen(self):
         project = Project()
         project.resize_screen_at(0, 2, 2)
