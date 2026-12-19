@@ -177,6 +177,39 @@ class TestProject(unittest.TestCase):
         project.clear_screen(0)
         self.assertEqual(set(project.screens[0]["cells"]), {-1})
 
+    def test_add_rename_remove_screen_keeps_world_consistent(self):
+        project = Project()
+        project.add_screen("CAVE")
+        project.add_screen("TOWN", 2, 2)
+        self.assertEqual(project.active_screen_index, 2)
+        self.assertEqual(project.get_active_screen()["width"], 2)
+        project.resize_world(3, 1)
+        project.place_world_screen(0, 0)
+        project.place_world_screen(1, 1)
+        project.place_world_screen(2, 2)
+        project.world["links"] = [
+            {"from": "CAVE", "to": "TOWN", "type": "door", "position": 0},
+            {"from": "SCREEN00", "to": "TOWN", "type": "edge", "position": 0},
+        ]
+        project.rename_screen(2, "VILLAGE")
+        self.assertEqual(project.world["links"][1]["to"], "VILLAGE")
+        events = []
+        project.add_listener(lambda event: events.append(event.kind))
+        project.remove_screen(1)
+        self.assertEqual(project.world["cells"], [0, -1, 1])
+        self.assertEqual(len(project.world["links"]), 1)
+        self.assertEqual(project.active_screen_index, 1)
+        self.assertIn(ChangeEvent.WORLD_CHANGED, events)
+
+    def test_cannot_remove_last_screen_or_duplicate_name(self):
+        project = Project()
+        with self.assertRaises(ValueError):
+            project.remove_screen(0)
+        with self.assertRaises(ValueError):
+            project.add_screen("SCREEN00")
+        self.assertEqual(project.add_screen(), 1)
+        self.assertEqual(project.screens[1]["name"], "SCREEN01")
+
     def test_reset_restores_default_screen(self):
         project = Project()
         project.resize_screen_at(0, 2, 2)

@@ -38,6 +38,15 @@ Screen editor
   Escape         Close the supertile picker
 """
 
+MAP_WORLD_HELP = """\
+World editor
+  Left click     Empty cell: place the selected screen (moves it)
+                 Placed cell: select that screen
+  Right click    Remove the screen from the cell
+  F2             Rename screen (list focused)
+  Delete         Remove screen (list focused)
+"""
+
 TILESET_HELP = """\
 Tileset editor
   Ctrl+Z         Undo

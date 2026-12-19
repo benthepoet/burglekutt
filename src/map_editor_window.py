@@ -1,4 +1,4 @@
-"""Map/screen editor windows: screen editor (Phase 2) and world editor (shell)."""
+"""Map/screen editor windows: screen editor and world editor."""
 
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
@@ -6,32 +6,59 @@ from tkinter import messagebox, simpledialog, ttk
 import shortcuts
 import theme
 from composite import resolve_supertile_pixels
-from map_model import EMPTY_SCREEN_CELL, SCREEN_MAX_HEIGHT, SCREEN_MAX_WIDTH
+from map_model import (
+    EMPTY_SCREEN_CELL,
+    EMPTY_WORLD_CELL,
+    SCREEN_MAX_HEIGHT,
+    SCREEN_MAX_WIDTH,
+    WORLD_MAX_HEIGHT,
+    WORLD_MAX_WIDTH,
+    links_for_screen,
+    unused_screen_name,
+    world_cell_of_screen,
+)
 from pixel_canvas import photoimage_from_pixels
 from project import ChangeEvent
 from supertile_picker import SupertilePickerWindow
 from tile_model import SUPERTILE_PIXEL_HEIGHT, SUPERTILE_PIXEL_WIDTH
 
 SCREEN_PIXEL_SCALE = 2
+WORLD_CELL_WIDTH = 96
+WORLD_CELL_HEIGHT = 72
+WORLD_CELL_FILL = "#FFFFFF"
+WORLD_CELL_ACTIVE_FILL = "#DBEAFE"
+WORLD_CELL_EMPTY_FILL = "#A3A3A3"
 
 
-def screen_cell_at(x, y, width, height, scale=SCREEN_PIXEL_SCALE):
+def grid_cell_at(x, y, width, height, cell_width, cell_height):
     """Return the row-major cell index under canvas (x, y), or None."""
     if x < 0 or y < 0:
         return None
-    col = int(x // (SUPERTILE_PIXEL_WIDTH * scale))
-    row = int(y // (SUPERTILE_PIXEL_HEIGHT * scale))
+    col = int(x // cell_width)
+    row = int(y // cell_height)
     if col >= width or row >= height:
         return None
     return row * width + col
 
 
-def dropped_cells_on_resize(screen, width, height):
-    """Count non-empty cells that a resize to width×height would discard."""
-    old_width = screen["width"]
+def screen_cell_at(x, y, width, height, scale=SCREEN_PIXEL_SCALE):
+    """Return the screen cell index under canvas (x, y), or None."""
+    return grid_cell_at(
+        x, y, width, height, SUPERTILE_PIXEL_WIDTH * scale, SUPERTILE_PIXEL_HEIGHT * scale
+    )
+
+
+def world_cell_at(x, y, width, height):
+    """Return the world cell index under canvas (x, y), or None."""
+    return grid_cell_at(x, y, width, height, WORLD_CELL_WIDTH, WORLD_CELL_HEIGHT)
+
+
+def dropped_cells_on_resize(grid, width, height):
+    """Count non-empty cells of a screen or world that a resize would discard."""
+    old_width = grid["width"]
     count = 0
-    for index, value in enumerate(screen["cells"]):
-        if value == EMPTY_SCREEN_CELL:
+    for index, value in enumerate(grid["cells"]):
+        if value in (EMPTY_SCREEN_CELL, EMPTY_WORLD_CELL):
             continue
         if index % old_width >= width or index // old_width >= height:
             count += 1
@@ -44,7 +71,6 @@ class _MapEditorShell:
     TITLE = ""
     WINDOW_BG = ""
     PANEL_TEXT = ""
-    PLACEHOLDER = ""
     ABOUT = ""
 
     def __init__(self, root, project, coordinator=None):
@@ -111,18 +137,7 @@ class _MapEditorShell:
         """Hook for window-specific menus between File and Window."""
 
     def _build_layout(self):
-        content = tk.Frame(self._main_frame, bg=self._window_bg)
-        theme.register_frame(content, self.root, self._window_bg)
-        content.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
-
-        panel = ttk.Labelframe(
-            content,
-            text=self.PANEL_TEXT,
-            padding=8,
-            style=self._styles.labelframe,
-        )
-        panel.pack(fill=tk.BOTH, expand=True)
-        ttk.Label(panel, text=self.PLACEHOLDER, style=self._styles.label).pack(anchor=tk.W)
+        raise NotImplementedError
 
     def _build_status_bar(self):
         status_frame = tk.Frame(self._main_frame, bg=self._window_bg)
@@ -209,6 +224,7 @@ class ScreenEditorWindow(_MapEditorShell):
         ChangeEvent.ACTIVE_SCREEN_CHANGED,
         ChangeEvent.PROJECT_LOADED,
     )
+    CLOSE_PICKER_EVENTS = (ChangeEvent.PROJECT_LOADED, ChangeEvent.ACTIVE_SCREEN_CHANGED)
 
     def __init__(self, root, project, coordinator=None):
         self.scale = SCREEN_PIXEL_SCALE
@@ -240,6 +256,7 @@ class ScreenEditorWindow(_MapEditorShell):
             style=self._styles.labelframe,
         )
         panel.pack(fill=tk.BOTH, expand=True)
+        self._panel = panel
 
         self.canvas = tk.Canvas(
             panel,
@@ -257,6 +274,7 @@ class ScreenEditorWindow(_MapEditorShell):
         screen = self._screen
         cell_w = SUPERTILE_PIXEL_WIDTH * self.scale
         cell_h = SUPERTILE_PIXEL_HEIGHT * self.scale
+        self._panel.configure(text="Screen: {}".format(screen["name"]))
         self.canvas.delete("all")
         self.canvas.config(width=screen["width"] * cell_w, height=screen["height"] * cell_h)
         photos_by_index = {}
@@ -427,7 +445,7 @@ class ScreenEditorWindow(_MapEditorShell):
         return "  ·  ".join(parts)
 
     def _on_project_change(self, event):
-        if event.kind == ChangeEvent.PROJECT_LOADED:
+        if event.kind in self.CLOSE_PICKER_EVENTS:
             self._close_picker()
         if event.kind in self.REDRAW_EVENTS or (
             event.kind == ChangeEvent.SCREEN_CHANGED
@@ -450,5 +468,344 @@ class WorldEditorWindow(_MapEditorShell):
     TITLE = "burglekutt — World"
     WINDOW_BG = theme.WORLD_EDITOR_WINDOW_BG
     PANEL_TEXT = "World"
-    PLACEHOLDER = "World screen grid and links will appear here."
-    ABOUT = "burglekutt — TI-99 world editor\nPhase 1: shell"
+    ABOUT = "burglekutt — TI-99 world editor\nPhase 3: world editor"
+
+    REFRESH_EVENTS = (
+        ChangeEvent.SCREEN_CHANGED,
+        ChangeEvent.ACTIVE_SCREEN_CHANGED,
+        ChangeEvent.WORLD_CHANGED,
+        ChangeEvent.PROJECT_LOADED,
+    )
+
+    def __init__(self, root, project, coordinator=None):
+        self._hover_cell = None
+        super().__init__(root, project, coordinator)
+        self._refresh()
+
+    @property
+    def _world(self):
+        return self.project.world
+
+    def _build_extra_menus(self, menubar):
+        screens_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="Screens", menu=screens_menu)
+        screens_menu.add_command(label="Add…", command=self._add_screen)
+        screens_menu.add_command(label="Rename…", accelerator="F2", command=self._rename_screen)
+        screens_menu.add_command(label="Remove", accelerator="Delete", command=self._remove_screen)
+
+        world_menu = tk.Menu(menubar, tearoff=0)
+        menubar.add_cascade(label="World", menu=world_menu)
+        world_menu.add_command(label="Set Dimensions…", command=self._set_dimensions)
+
+    def _build_layout(self):
+        content = tk.Frame(self._main_frame, bg=self._window_bg)
+        theme.register_frame(content, self.root, self._window_bg)
+        content.pack(fill=tk.BOTH, expand=True, padx=8, pady=8)
+
+        left = ttk.Labelframe(content, text="Screens", padding=8, style=self._styles.labelframe)
+        left.pack(side=tk.LEFT, fill=tk.Y)
+        list_frame = ttk.Frame(left, style=self._styles.frame)
+        list_frame.pack(fill=tk.BOTH, expand=True)
+        list_scroll = ttk.Scrollbar(list_frame, orient=tk.VERTICAL, style=self._styles.scrollbar)
+        list_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        self._screen_list = tk.Listbox(
+            list_frame,
+            width=22,
+            height=16,
+            exportselection=False,
+            yscrollcommand=list_scroll.set,
+        )
+        self._screen_list.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        list_scroll.config(command=self._screen_list.yview)
+        self._screen_list.bind("<<ListboxSelect>>", self._on_list_select)
+        self._screen_list.bind("<F2>", self._rename_screen)
+        self._screen_list.bind("<Delete>", self._remove_screen)
+
+        buttons = ttk.Frame(left, style=self._styles.frame)
+        buttons.pack(fill=tk.X, pady=(8, 0))
+        for text, command in (
+            ("Add…", self._add_screen),
+            ("Rename…", self._rename_screen),
+            ("Remove", self._remove_screen),
+        ):
+            ttk.Button(buttons, text=text, command=command, style=self._styles.button).pack(
+                side=tk.LEFT, padx=(0, 4)
+            )
+
+        self._world_panel = ttk.Labelframe(
+            content, text="World", padding=8, style=self._styles.labelframe
+        )
+        self._world_panel.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(8, 0))
+        canvas_frame = ttk.Frame(self._world_panel, style=self._styles.frame)
+        canvas_frame.pack(fill=tk.BOTH, expand=True)
+        self.canvas = tk.Canvas(canvas_frame, bg=theme.CANVAS_BG, highlightthickness=0)
+        y_scroll = ttk.Scrollbar(canvas_frame, orient=tk.VERTICAL, command=self.canvas.yview)
+        x_scroll = ttk.Scrollbar(canvas_frame, orient=tk.HORIZONTAL, command=self.canvas.xview)
+        self.canvas.configure(yscrollcommand=y_scroll.set, xscrollcommand=x_scroll.set)
+        y_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        x_scroll.pack(side=tk.BOTTOM, fill=tk.X)
+        self.canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.canvas.bind("<Button-1>", self._on_left_click)
+        self.canvas.bind("<Button-3>", self._on_right_click)
+        self.canvas.bind("<Motion>", self._on_motion)
+        self.canvas.bind("<Leave>", self._on_leave)
+
+    # --- Drawing -----------------------------------------------------------
+
+    def _screen_list_label(self, index, screen):
+        placed = world_cell_of_screen(self._world, index) is not None
+        return "{}  {}×{}{}".format(
+            screen["name"], screen["width"], screen["height"], "" if placed else "  (unplaced)"
+        )
+
+    def _refresh_screen_list(self):
+        self._screen_list.delete(0, tk.END)
+        for index, screen in enumerate(self.project.screens):
+            self._screen_list.insert(tk.END, self._screen_list_label(index, screen))
+        active = self.project.active_screen_index
+        self._screen_list.selection_clear(0, tk.END)
+        self._screen_list.selection_set(active)
+        self._screen_list.activate(active)
+        self._screen_list.see(active)
+
+    def _redraw(self):
+        world = self._world
+        width = world["width"]
+        self._world_panel.configure(text="World {}×{}".format(width, world["height"]))
+        self.canvas.delete("all")
+        total_w = width * WORLD_CELL_WIDTH
+        total_h = world["height"] * WORLD_CELL_HEIGHT
+        self.canvas.config(
+            width=min(total_w, 8 * WORLD_CELL_WIDTH),
+            height=min(total_h, 6 * WORLD_CELL_HEIGHT),
+            scrollregion=(0, 0, total_w, total_h),
+        )
+        active = self.project.active_screen_index
+        for cell_index, value in enumerate(world["cells"]):
+            x0 = (cell_index % width) * WORLD_CELL_WIDTH
+            y0 = (cell_index // width) * WORLD_CELL_HEIGHT
+            x1 = x0 + WORLD_CELL_WIDTH - 1
+            y1 = y0 + WORLD_CELL_HEIGHT - 1
+            if value == EMPTY_WORLD_CELL or value >= len(self.project.screens):
+                self.canvas.create_rectangle(
+                    x0, y0, x1, y1, fill=WORLD_CELL_EMPTY_FILL, outline=theme.CANVAS_GRID_OUTLINE
+                )
+                continue
+            screen = self.project.screens[value]
+            is_active = value == active
+            self.canvas.create_rectangle(
+                x0 + 2,
+                y0 + 2,
+                x1 - 2,
+                y1 - 2,
+                fill=WORLD_CELL_ACTIVE_FILL if is_active else WORLD_CELL_FILL,
+                outline=theme.ACCENT_BORDER if is_active else theme.CANVAS_GRID_OUTLINE,
+                width=2 if is_active else 1,
+            )
+            self.canvas.create_text(
+                (x0 + x1) // 2,
+                (y0 + y1) // 2,
+                text=screen["name"],
+                fill=theme.TEXT_FG,
+                width=WORLD_CELL_WIDTH - 12,
+            )
+            link_count = len(links_for_screen(world, screen["name"]))
+            if link_count:
+                self.canvas.create_text(
+                    x1 - 6,
+                    y1 - 6,
+                    anchor=tk.SE,
+                    text="{} link{}".format(link_count, "" if link_count == 1 else "s"),
+                    fill=theme.TEXT_FG,
+                    font=("Arial", 8),
+                )
+            self.canvas.create_rectangle(x0, y0, x1, y1, outline=theme.CANVAS_GRID_OUTLINE)
+        self._draw_hover()
+
+    def _draw_hover(self):
+        self.canvas.delete("hover")
+        if self._hover_cell is None:
+            return
+        width = self._world["width"]
+        x0 = (self._hover_cell % width) * WORLD_CELL_WIDTH
+        y0 = (self._hover_cell // width) * WORLD_CELL_HEIGHT
+        self.canvas.create_rectangle(
+            x0,
+            y0,
+            x0 + WORLD_CELL_WIDTH - 1,
+            y0 + WORLD_CELL_HEIGHT - 1,
+            outline=theme.ACCENT_BORDER,
+            dash=(4, 2),
+            tags="hover",
+        )
+
+    def _refresh(self):
+        if self._hover_cell is not None and self._hover_cell >= len(self._world["cells"]):
+            self._hover_cell = None
+        self._refresh_screen_list()
+        self._redraw()
+        self._update_status()
+
+    # --- World grid --------------------------------------------------------
+
+    def _cell_at_event(self, event):
+        world = self._world
+        return world_cell_at(
+            self.canvas.canvasx(event.x),
+            self.canvas.canvasy(event.y),
+            world["width"],
+            world["height"],
+        )
+
+    def _on_left_click(self, event):
+        """Empty cell: place the selected screen there. Placed cell: select its screen."""
+        cell_index = self._cell_at_event(event)
+        if cell_index is None:
+            return
+        value = self._world["cells"][cell_index]
+        if value == EMPTY_WORLD_CELL:
+            self.project.place_world_screen(cell_index, self.project.active_screen_index)
+        else:
+            self.project.set_active_screen_index(value)
+
+    def _on_right_click(self, event):
+        cell_index = self._cell_at_event(event)
+        if cell_index is not None:
+            self.project.place_world_screen(cell_index, EMPTY_WORLD_CELL)
+
+    def _on_motion(self, event):
+        cell_index = self._cell_at_event(event)
+        if cell_index != self._hover_cell:
+            self._hover_cell = cell_index
+            self._draw_hover()
+            self._update_status()
+
+    def _on_leave(self, _event=None):
+        self._hover_cell = None
+        self._draw_hover()
+        self._update_status()
+
+    def _set_dimensions(self):
+        world = self._world
+        width = simpledialog.askinteger(
+            "Set World Dimensions",
+            "Width in screens (1–{}):".format(WORLD_MAX_WIDTH),
+            initialvalue=world["width"],
+            minvalue=1,
+            maxvalue=WORLD_MAX_WIDTH,
+            parent=self.root,
+        )
+        if width is None:
+            return
+        height = simpledialog.askinteger(
+            "Set World Dimensions",
+            "Height in screens (1–{}):".format(WORLD_MAX_HEIGHT),
+            initialvalue=world["height"],
+            minvalue=1,
+            maxvalue=WORLD_MAX_HEIGHT,
+            parent=self.root,
+        )
+        if height is None:
+            return
+        dropped = dropped_cells_on_resize(world, width, height)
+        if dropped and not messagebox.askyesno(
+            "Set World Dimensions",
+            "Shrinking the world unplaces {} screen(s). The screens themselves are kept. "
+            "Continue?".format(dropped),
+            parent=self.root,
+        ):
+            return
+        try:
+            self.project.resize_world(width, height)
+        except ValueError as exc:
+            messagebox.showerror("Set World Dimensions", str(exc), parent=self.root)
+
+    # --- Screen list -------------------------------------------------------
+
+    def _on_list_select(self, _event=None):
+        selection = self._screen_list.curselection()
+        if selection:
+            self.project.set_active_screen_index(int(selection[0]))
+
+    def _add_screen(self, _event=None):
+        try:
+            default_name = unused_screen_name(self.project.screens)
+        except ValueError as exc:
+            messagebox.showerror("Add Screen", str(exc), parent=self.root)
+            return
+        name = simpledialog.askstring(
+            "Add Screen", "Screen name:", initialvalue=default_name, parent=self.root
+        )
+        if name is None:
+            return
+        try:
+            self.project.add_screen(name)
+        except ValueError as exc:
+            messagebox.showerror("Add Screen", str(exc), parent=self.root)
+
+    def _rename_screen(self, _event=None):
+        index = self.project.active_screen_index
+        screen = self.project.get_screen(index)
+        name = simpledialog.askstring(
+            "Rename Screen", "Screen name:", initialvalue=screen["name"], parent=self.root
+        )
+        if name is None:
+            return
+        try:
+            self.project.rename_screen(index, name)
+        except ValueError as exc:
+            messagebox.showerror("Rename Screen", str(exc), parent=self.root)
+
+    def _remove_screen(self, _event=None):
+        if len(self.project.screens) <= 1:
+            messagebox.showwarning(
+                "Remove Screen", "At least one screen is required.", parent=self.root
+            )
+            return
+        index = self.project.active_screen_index
+        screen = self.project.get_screen(index)
+        details = []
+        if world_cell_of_screen(self._world, index) is not None:
+            details.append("it will be removed from the world grid")
+        link_count = len(links_for_screen(self._world, screen["name"]))
+        if link_count:
+            details.append("{} link(s) to or from it will be deleted".format(link_count))
+        message = "Remove screen {}?".format(screen["name"])
+        if details:
+            message += "\n\n" + "; ".join(details).capitalize() + "."
+        if not messagebox.askyesno("Remove Screen", message, parent=self.root):
+            return
+        try:
+            self.project.remove_screen(index)
+        except (IndexError, ValueError) as exc:
+            messagebox.showerror("Remove Screen", str(exc), parent=self.root)
+
+    # --- Status and events -------------------------------------------------
+
+    def _status_text(self):
+        world = self._world
+        placed = sum(1 for value in world["cells"] if value != EMPTY_WORLD_CELL)
+        parts = [
+            "World {}×{}".format(world["width"], world["height"]),
+            "Screens: {} ({} placed)".format(len(self.project.screens), placed),
+            "Links: {}".format(len(world["links"])),
+        ]
+        if self._hover_cell is not None:
+            col = self._hover_cell % world["width"]
+            row = self._hover_cell // world["width"]
+            value = world["cells"][self._hover_cell]
+            if value == EMPTY_WORLD_CELL or value >= len(self.project.screens):
+                label = "empty — click to place {}".format(
+                    self.project.get_active_screen()["name"]
+                )
+            else:
+                label = self.project.screens[value]["name"]
+            parts.append("Cell ({}, {}): {}".format(col, row, label))
+        return "  ·  ".join(parts)
+
+    def _on_project_change(self, event):
+        if event.kind in self.REFRESH_EVENTS:
+            self._refresh()
+
+    def _help_text(self):
+        return "\n".join([shortcuts.MAP_FILE_HELP.strip(), shortcuts.MAP_WORLD_HELP.strip()])

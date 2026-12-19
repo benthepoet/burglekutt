@@ -10,11 +10,18 @@ from image_model import (
 )
 from map_model import (
     EMPTY_SCREEN_CELL,
+    MAX_SCREENS,
     empty_screen,
     empty_world,
+    place_world_screen,
     remap_screens_for_removed_supertile,
+    remap_world_for_removed_screen,
+    rename_screen_in_links,
     resize_screen,
+    resize_world,
     set_screen_cell,
+    unused_screen_name,
+    validate_unique_screen_name,
 )
 from tile_model import (
     METATILE_COUNT,
@@ -50,6 +57,7 @@ class ChangeEvent:
     ACTIVE_TILE_IMAGE_CHANGED = "active_tile_image_changed"
     SCREEN_CHANGED = "screen_changed"
     ACTIVE_SCREEN_CHANGED = "active_screen_changed"
+    WORLD_CHANGED = "world_changed"
     PROJECT_LOADED = "project_loaded"
 
     def __init__(self, kind, index=0):
@@ -125,6 +133,71 @@ class Project:
         screen = self.get_screen(screen_index)
         set_screen_cell(screen, cell_index, value, len(self.supertiles))
         self.notify(ChangeEvent(ChangeEvent.SCREEN_CHANGED, screen_index))
+
+    def set_active_screen_index(self, index):
+        if index < 0 or index >= len(self.screens):
+            raise IndexError("screen index out of range")
+        if index == self.active_screen_index:
+            return False
+        self.active_screen_index = index
+        self.notify(ChangeEvent(ChangeEvent.ACTIVE_SCREEN_CHANGED, index))
+        return True
+
+    def add_screen(self, name=None, width=None, height=None):
+        if len(self.screens) >= MAX_SCREENS:
+            raise ValueError("screen limit reached")
+        if name is None:
+            name = unused_screen_name(self.screens)
+        else:
+            name = validate_unique_screen_name(name, self.screens)
+        if width is None or height is None:
+            screen = empty_screen(name)
+        else:
+            screen = empty_screen(name, width, height)
+        index = len(self.screens)
+        self.screens.append(screen)
+        self.active_screen_index = index
+        self.notify(ChangeEvent(ChangeEvent.SCREEN_CHANGED, index))
+        self.notify(ChangeEvent(ChangeEvent.ACTIVE_SCREEN_CHANGED, index))
+        return index
+
+    def remove_screen(self, index):
+        """Delete a screen; world cells and links that used it are fixed up."""
+        screen = self.get_screen(index)
+        if len(self.screens) <= 1:
+            raise ValueError("at least one screen is required")
+        del self.screens[index]
+        remap_world_for_removed_screen(self.world, index, screen["name"])
+        if self.active_screen_index >= len(self.screens):
+            self.active_screen_index = len(self.screens) - 1
+        elif index < self.active_screen_index:
+            self.active_screen_index -= 1
+        self.notify(ChangeEvent(ChangeEvent.SCREEN_CHANGED, index))
+        self.notify(ChangeEvent(ChangeEvent.WORLD_CHANGED))
+        self.notify(ChangeEvent(ChangeEvent.ACTIVE_SCREEN_CHANGED, self.active_screen_index))
+
+    def rename_screen(self, index, name):
+        """Rename a screen and repoint links that used the old name."""
+        screen = self.get_screen(index)
+        validated = validate_unique_screen_name(name, self.screens, skip_index=index)
+        if screen["name"] == validated:
+            return False
+        rename_screen_in_links(self.world, screen["name"], validated)
+        screen["name"] = validated
+        self.notify(ChangeEvent(ChangeEvent.SCREEN_CHANGED, index))
+        self.notify(ChangeEvent(ChangeEvent.WORLD_CHANGED))
+        return True
+
+    def place_world_screen(self, cell_index, screen_index):
+        """Put a screen in a world cell (moving it if placed) or clear the cell."""
+        if place_world_screen(self.world, cell_index, screen_index, len(self.screens)):
+            self.notify(ChangeEvent(ChangeEvent.WORLD_CHANGED))
+            return True
+        return False
+
+    def resize_world(self, width, height):
+        resize_world(self.world, width, height)
+        self.notify(ChangeEvent(ChangeEvent.WORLD_CHANGED))
 
     def clear_screen(self, index):
         """Empty every cell of a screen."""
