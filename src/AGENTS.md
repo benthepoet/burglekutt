@@ -48,6 +48,7 @@ src/
 ├── map_editor.py         # Map/screen editor entry (spec 002; opens screen + world windows)
 ├── map_editor_window.py  # Screen editor and world editor (screen list, world grid) windows
 ├── map_model.py          # Screen/world/link structs and validation
+├── link_dialog.py        # Add/edit link dialog and link labels
 ├── screen_editor.py      # (follow-on)
 └── world_editor.py       # (follow-on)
 ```
@@ -94,7 +95,7 @@ Keep business logic out of `editor.py` when it can live in pure, testable module
 8. **Deep copy** — Mutate snapshots via `copy.deepcopy` or dedicated helpers before commit.
 9. **Live cascade** — Editor windows read from `Project` only; never stale cached composites after upstream edits.
 10. **Tile image Graphics II** — Memory-reduced mode: **`width × height` ≤ 256** cells and **≤ 256 unique tiles** per image (not 768). Exported image tilesets always include paired pattern + color-table bytes (8 per tile); layout map uses local indices 0–255 only.
-11. **Map screens** — A screen is a grid of supertile indices, at most **4×3 supertiles** (256×192 px, the full display); default 4×3. `-1` marks an empty screen cell (new screens start empty). Removing a supertile empties cells that used it and shifts later indices down (`remap_screens_for_removed_supertile`). World grid is at most 16×16 screens; `-1` marks an empty world cell; a screen occupies at most one world cell (placing it again moves it). Removing a screen empties its world cell, shifts later indices down, and deletes its links; renaming a screen repoints its links. Links use types `door` / `stairs` / `edge`, reference screens by name, and `position` is a supertile cell index in the source screen.
+11. **Map screens** — A screen is a grid of supertile indices, at most **4×3 supertiles** (256×192 px, the full display); default 4×3. `-1` marks an empty screen cell (new screens start empty). Removing a supertile empties cells that used it and shifts later indices down (`remap_screens_for_removed_supertile`). World grid is at most 16×16 screens; `-1` marks an empty world cell; a screen occupies at most one world cell (placing it again moves it). Removing a screen empties its world cell, shifts later indices down, and deletes its links; renaming a screen repoints its links. At most one link leaves a given screen cell. Resizing a screen keeps each link on the same (col, row) and drops links whose cell is cut off (the UI warns first). Links use types `door` / `stairs` / `edge`, reference screens by name, and `position` is a supertile cell index in the source screen.
 
 ## Coding standards
 
@@ -235,6 +236,7 @@ Label patterns:
 | Tile image model | `test_image_model.py` |
 | Map screen/world/link model | `test_map_model.py` |
 | Screen/world editor and supertile picker geometry | `test_map_editor_window.py` |
+| Link labels | `test_link_dialog.py` |
 
 ## Commands
 

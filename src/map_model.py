@@ -377,3 +377,67 @@ def rename_screen_in_links(world, old_name, new_name):
         if link["to"] == old_name:
             link["to"] = new_name
     return world
+
+
+def make_link(source, dest, link_type, position):
+    """Return a link dict (unvalidated)."""
+    return {"from": source, "to": dest, "type": link_type, "position": position}
+
+
+def validate_new_link(link, screens, links, skip_index=None):
+    """Validate a link and reject a second link from the same source cell."""
+    validate_link(link, screens)
+    for index, other in enumerate(links):
+        if skip_index is not None and index == skip_index:
+            continue
+        if other["from"] == link["from"] and other["position"] == link["position"]:
+            raise ValueError(
+                "{} cell {} already has a link (to {})".format(
+                    link["from"], link["position"], other["to"]
+                )
+            )
+    return link
+
+
+def links_from_screen_cell(world, name, position):
+    """Return links leaving the named screen at a cell index."""
+    return [
+        link
+        for link in world["links"]
+        if link["from"] == name and link["position"] == position
+    ]
+
+
+def links_dropped_by_screen_resize(world, name, old_width, width, height):
+    """Return links from the named screen whose cell falls outside width×height."""
+    dropped = []
+    for link in world["links"]:
+        if link["from"] != name:
+            continue
+        col = link["position"] % old_width
+        row = link["position"] // old_width
+        if col >= width or row >= height:
+            dropped.append(link)
+    return dropped
+
+
+def remap_links_for_resized_screen(world, name, old_width, width, height):
+    """Keep link positions on the same (col, row) after a screen resize.
+
+    Links whose cell is cut off are removed. Returns the removed links.
+    """
+    kept = []
+    dropped = []
+    for link in world["links"]:
+        if link["from"] != name:
+            kept.append(link)
+            continue
+        col = link["position"] % old_width
+        row = link["position"] // old_width
+        if col >= width or row >= height:
+            dropped.append(link)
+            continue
+        link["position"] = row * width + col
+        kept.append(link)
+    world["links"] = kept
+    return dropped

@@ -35,6 +35,7 @@ MAP_SCREEN_HELP = """\
 Screen editor
   Left click     Pick a supertile for the cell
   Right click    Clear the cell
+  Ctrl+click     Add a link from the cell (or edit its link)
   Escape         Close the supertile picker
 """
 
@@ -45,6 +46,8 @@ World editor
   Right click    Remove the screen from the cell
   F2             Rename screen (list focused)
   Delete         Remove screen (list focused)
+  Double-click   Edit link (links list)
+  Delete         Remove link (links list focused)
 """
 
 TILESET_HELP = """\
