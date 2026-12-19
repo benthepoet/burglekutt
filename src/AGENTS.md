@@ -2,7 +2,7 @@
 
 ## Project description
 
-**burglekutt** — a TI-99/4A Zelda-like game authoring toolchain (Python 3.6+ stdlib, Tkinter). Targets **memory-reduced Graphics II**: per-line color within each 8×8 tile, but **256 unique tiles max** (not the 768-tile full G2 layout). Three apps developed in sequence: tile editor (complete), tile image editor (next), map/screen editor (follow-on).
+**burglekutt** — a TI-99/4A Zelda-like game authoring toolchain (Python 3.6+ stdlib, Tkinter). Targets **memory-reduced Graphics II**: per-line color within each 8×8 tile, but **256 unique tiles max** (not the 768-tile full G2 layout). Three apps developed in sequence: tile editor (complete), tile image editor (complete), map/screen editor (next).
 
 ### Key design decisions
 
@@ -41,7 +41,7 @@ src/
 ├── asm_format_schema.py  # Load export format directories
 ├── binary_export.py      # Raw byte output
 ├── image_editor.py       # Tile image editor entry
-├── image_editor_window.py # Tile image editor window (Phase 4 I/O + export)
+├── image_editor_window.py # Tile image editor window (spec 001, complete)
 ├── image_model.py        # Tile image structs, validation, unique-tile budget
 ├── image_export.py       # Tile-image dedupe, local remap, patterns/colors/map
 ├── map_editor.py         # Map/screen editor (follow-on)
@@ -238,6 +238,6 @@ python3 -m unittest discover -s tests
 
 # Launch apps
 python3 src/editor.py        # Tile editor (current app)
-python3 src/image_editor.py  # Tile image editor (Phase 1 shell)
+python3 src/image_editor.py  # Tile image editor (spec 001)
 python3 src/map_editor.py    # Map/screen editor (follow-on)
 ```
