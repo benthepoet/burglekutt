@@ -14,6 +14,7 @@ DEFAULT_SCREEN_HEIGHT = SCREEN_MAX_HEIGHT
 DEFAULT_SCREEN_NAME = "SCREEN00"
 MAX_SCREEN_NAME_LEN = 32
 MAX_SCREENS = 256
+EMPTY_SCREEN_CELL = -1
 
 WORLD_MAX_WIDTH = 16
 WORLD_MAX_HEIGHT = 16
@@ -98,15 +99,22 @@ def validate_supertile_index(index, supertile_count=SUPERTILE_COUNT):
     return index
 
 
+def validate_screen_cell(value, supertile_count=SUPERTILE_COUNT):
+    """Return a screen cell value (supertile index or EMPTY_SCREEN_CELL)."""
+    if value == EMPTY_SCREEN_CELL and _is_int(value):
+        return value
+    return validate_supertile_index(value, supertile_count)
+
+
 def empty_screen(name=DEFAULT_SCREEN_NAME, width=DEFAULT_SCREEN_WIDTH, height=DEFAULT_SCREEN_HEIGHT):
-    """Return a new screen dict with every cell set to supertile 0."""
+    """Return a new screen dict with every cell empty."""
     name = validate_screen_name(name)
     width, height = validate_screen_dimensions(width, height)
     return {
         "name": name,
         "width": width,
         "height": height,
-        "cells": [0] * (width * height),
+        "cells": [EMPTY_SCREEN_CELL] * (width * height),
     }
 
 
@@ -135,9 +143,59 @@ def validate_screen(screen, supertile_count=SUPERTILE_COUNT):
                 expected, len(cells)
             )
         )
-    for index in cells:
-        validate_supertile_index(index, supertile_count)
+    for value in cells:
+        validate_screen_cell(value, supertile_count)
     return screen
+
+
+def set_screen_cell(screen, cell_index, value, supertile_count=SUPERTILE_COUNT):
+    """Set one cell to a supertile index or EMPTY_SCREEN_CELL."""
+    cells = screen["cells"]
+    if not _is_int(cell_index) or cell_index < 0 or cell_index >= len(cells):
+        raise IndexError("screen cell index out of range")
+    cells[cell_index] = validate_screen_cell(value, supertile_count)
+    return screen
+
+
+def resize_screen(screen, width, height):
+    """Resize a screen in place, keeping overlapping cells and emptying new ones."""
+    width, height = validate_screen_dimensions(width, height)
+    old_width = screen["width"]
+    old_height = screen["height"]
+    old_cells = screen["cells"]
+    cells = []
+    for row in range(height):
+        for col in range(width):
+            if row < old_height and col < old_width:
+                cells.append(old_cells[row * old_width + col])
+            else:
+                cells.append(EMPTY_SCREEN_CELL)
+    screen["width"] = width
+    screen["height"] = height
+    screen["cells"] = cells
+    return screen
+
+
+def remap_screens_for_removed_supertile(screens, removed_index):
+    """Fix screen cells after a supertile is deleted and later ones shift down.
+
+    Cells that used the removed supertile become empty; cells using a later
+    supertile are decremented. Returns the indices of screens that changed.
+    """
+    changed = []
+    for screen_index, screen in enumerate(screens):
+        cells = screen["cells"]
+        touched = False
+        for cell_index, value in enumerate(cells):
+            if value == removed_index:
+                cells[cell_index] = EMPTY_SCREEN_CELL
+                touched = True
+            elif value > removed_index:
+                cells[cell_index] = value - 1
+                touched = True
+        if touched:
+            changed.append(screen_index)
+    return changed
 
 
 def validate_screens(screens, supertile_count=SUPERTILE_COUNT):

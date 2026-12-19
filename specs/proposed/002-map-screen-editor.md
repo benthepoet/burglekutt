@@ -92,6 +92,8 @@ Export labels: `WORLD`, `LINKS`
 - Playfield grid with configurable dimensions
 - Live composite preview via `composite.py`
 - Supertile cell assignment (click cell → supertile picker → select index)
+- JSON v3 with `screens` and `world` keys (pulled forward from Phase 5 so screens persist)
+- Backward-compatible: map editor loads v1/v2 projects (one empty screen, empty world)
 
 ### Phase 3: World editor
 
@@ -107,10 +109,8 @@ Export labels: `WORLD`, `LINKS`
 - Validate referential integrity (valid screen names)
 - Export `LINKS` label
 
-### Phase 5: Project I/O
+### Phase 5: Export
 
-- JSON v3 with `screens` and `world` keys
-- Backward-compatible: map editor loads v1/v2 projects (empty screens/world)
 - ASM export for screen grids and link tables
 - Binary export for screen/world data
 

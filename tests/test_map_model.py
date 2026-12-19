@@ -6,6 +6,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from map_model import (
     DEFAULT_SCREEN_NAME,
+    EMPTY_SCREEN_CELL,
     EMPTY_WORLD_CELL,
     MAX_SCREENS,
     SCREEN_MAX_HEIGHT,
@@ -14,7 +15,10 @@ from map_model import (
     WORLD_MAX_WIDTH,
     empty_screen,
     empty_world,
+    remap_screens_for_removed_supertile,
+    resize_screen,
     screen_name_for_index,
+    set_screen_cell,
     unused_screen_name,
     validate_link,
     validate_screen,
@@ -39,7 +43,7 @@ class TestScreen(unittest.TestCase):
         screen = empty_screen()
         self.assertEqual(screen["name"], DEFAULT_SCREEN_NAME)
         self.assertEqual((screen["width"], screen["height"]), (4, 3))
-        self.assertEqual(screen["cells"], [0] * 12)
+        self.assertEqual(screen["cells"], [EMPTY_SCREEN_CELL] * 12)
         self.assertIs(validate_screen(screen), screen)
 
     def test_dimensions_reject_larger_than_display(self):
@@ -61,6 +65,39 @@ class TestScreen(unittest.TestCase):
         screen["cells"] = [0, 256]
         with self.assertRaises(ValueError):
             validate_screen(screen)
+
+    def test_empty_cells_are_valid_with_no_supertiles(self):
+        validate_screen(empty_screen(), supertile_count=0)
+
+    def test_set_screen_cell(self):
+        screen = empty_screen(width=2, height=1)
+        set_screen_cell(screen, 1, 4, supertile_count=5)
+        self.assertEqual(screen["cells"], [EMPTY_SCREEN_CELL, 4])
+        set_screen_cell(screen, 1, EMPTY_SCREEN_CELL, supertile_count=5)
+        self.assertEqual(screen["cells"], [EMPTY_SCREEN_CELL] * 2)
+        with self.assertRaises(ValueError):
+            set_screen_cell(screen, 0, 5, supertile_count=5)
+        with self.assertRaises(IndexError):
+            set_screen_cell(screen, 2, 0)
+
+    def test_resize_screen_keeps_overlap(self):
+        screen = empty_screen(width=2, height=2)
+        screen["cells"] = [0, 1, 2, 3]
+        resize_screen(screen, 3, 1)
+        self.assertEqual(screen["cells"], [0, 1, EMPTY_SCREEN_CELL])
+        with self.assertRaises(ValueError):
+            resize_screen(screen, 5, 1)
+        self.assertEqual(screen["width"], 3)
+
+    def test_remap_screens_for_removed_supertile(self):
+        a = empty_screen("A", width=4, height=1)
+        a["cells"] = [0, 1, 2, EMPTY_SCREEN_CELL]
+        b = empty_screen("B", width=1, height=1)
+        b["cells"] = [0]
+        changed = remap_screens_for_removed_supertile([a, b], 1)
+        self.assertEqual(changed, [0])
+        self.assertEqual(a["cells"], [0, EMPTY_SCREEN_CELL, 1, EMPTY_SCREEN_CELL])
+        self.assertEqual(b["cells"], [0])
 
     def test_validate_screen_bounds_by_supertile_count(self):
         screen = empty_screen(width=2, height=1)

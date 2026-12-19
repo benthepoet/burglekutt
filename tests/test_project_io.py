@@ -14,6 +14,7 @@ from project_io import (
     project_to_dict,
     save_project,
 )
+from map_model import EMPTY_SCREEN_CELL, EMPTY_WORLD_CELL
 from tile_model import TILE_COUNT, tile_name_for_index
 
 
@@ -70,6 +71,64 @@ class TestProjectIO(unittest.TestCase):
         self.assertEqual(len(restored.tile_images), 2)
         self.assertEqual(restored.tile_images[1]["name"], "TITLE")
         self.assertEqual(restored.tile_images[1]["cells"][1], 3)
+
+    def test_v2_project_loads_with_default_screen_and_world(self):
+        data = parse_project_dict({"version": 2, "tiles": [], "tile_images": []})
+        self.assertEqual(data["screens"], [])
+        restored = Project()
+        restored.load_from_dict(data)
+        self.assertEqual(len(restored.screens), 1)
+        self.assertEqual(restored.screens[0]["name"], "SCREEN00")
+        self.assertEqual(restored.screens[0]["cells"], [EMPTY_SCREEN_CELL] * 12)
+        self.assertEqual(restored.world["links"], [])
+
+    def test_round_trip_screens_and_world(self):
+        project = Project()
+        project.add_supertile()
+        project.add_supertile()
+        project.set_screen_cell(0, 5, 1)
+        project.world = {
+            "width": 2,
+            "height": 1,
+            "cells": [0, EMPTY_WORLD_CELL],
+            "links": [{"from": "SCREEN00", "to": "SCREEN00", "type": "door", "position": 5}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "map.json")
+            save_project(path, project)
+            restored = Project()
+            restored.load_from_dict(load_project(path))
+        self.assertEqual(restored.screens[0]["cells"][5], 1)
+        self.assertEqual(restored.world["cells"], [0, EMPTY_WORLD_CELL])
+        self.assertEqual(restored.world["links"][0]["type"], "door")
+
+    def test_screen_cells_past_supertile_count_load_as_empty(self):
+        raw = {
+            "version": 3,
+            "supertiles": [{"name": "ST00", "cells": [0] * 16}],
+            "screens": [{"name": "S", "width": 2, "height": 1, "cells": [0, 7]}],
+        }
+        data = parse_project_dict(raw)
+        self.assertEqual(data["screens"][0]["cells"], [0, EMPTY_SCREEN_CELL])
+
+    def test_reject_duplicate_screen_names(self):
+        screen = {"name": "S", "width": 1, "height": 1, "cells": [-1]}
+        with self.assertRaises(ValueError):
+            parse_project_dict({"version": 3, "screens": [screen, dict(screen)]})
+
+    def test_reject_link_to_missing_screen(self):
+        raw = {
+            "version": 3,
+            "screens": [{"name": "S", "width": 1, "height": 1, "cells": [-1]}],
+            "world": {
+                "width": 1,
+                "height": 1,
+                "cells": [0],
+                "links": [{"from": "S", "to": "NOPE", "type": "door", "position": 0}],
+            },
+        }
+        with self.assertRaises(ValueError):
+            parse_project_dict(raw)
 
     def test_reject_too_many_metatiles(self):
         metatiles = [{"name": "MT{:02X}".format(i), "flags": 0, "cells": [0, 0, 0, 0]} for i in range(257)]

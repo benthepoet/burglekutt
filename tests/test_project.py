@@ -150,6 +150,40 @@ class TestProject(unittest.TestCase):
         self.assertEqual(len(project.supertiles), 1)
         self.assertEqual(project.active_supertile_index, 0)
 
+    def test_remove_supertile_remaps_screen_cells(self):
+        project = Project()
+        for _ in range(3):
+            project.add_supertile()
+        for cell, value in enumerate((0, 1, 2)):
+            project.set_screen_cell(0, cell, value)
+        events = []
+        project.add_listener(lambda event: events.append(event.kind))
+        project.remove_supertile(1)
+        self.assertEqual(project.screens[0]["cells"][:4], [0, -1, 1, -1])
+        self.assertIn(ChangeEvent.SCREEN_CHANGED, events)
+
+    def test_set_screen_cell_rejects_missing_supertile(self):
+        project = Project()
+        with self.assertRaises(ValueError):
+            project.set_screen_cell(0, 0, 0)
+        project.add_supertile()
+        project.set_screen_cell(0, 0, 0)
+        self.assertEqual(project.get_active_screen()["cells"][0], 0)
+
+    def test_clear_screen(self):
+        project = Project()
+        project.add_supertile()
+        project.set_screen_cell(0, 3, 0)
+        project.clear_screen(0)
+        self.assertEqual(set(project.screens[0]["cells"]), {-1})
+
+    def test_reset_restores_default_screen(self):
+        project = Project()
+        project.resize_screen_at(0, 2, 2)
+        project.reset()
+        self.assertEqual(project.get_active_screen()["width"], 4)
+        self.assertEqual(len(project.screens), 1)
+
     def test_set_supertile_cell_and_rename(self):
         project = Project()
         project.add_supertile()
