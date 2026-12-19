@@ -11,6 +11,8 @@ TILESET_BUTTON_DARK = "#81C784"
 METATILE_WINDOW_BG = "#FFF7ED"
 SUPERTILE_WINDOW_BG = "#EEF4FF"
 IMAGE_EDITOR_WINDOW_BG = "#F3E8FF"
+MAP_EDITOR_WINDOW_BG = "#E0F7F4"
+WORLD_EDITOR_WINDOW_BG = "#FDF2F8"
 TILE_PICKER_BG = "#FEF3C7"
 
 CANVAS_BG = "#777777"
@@ -39,6 +41,10 @@ def style_prefix(window_bg):
         return "Picker"
     if window_bg == IMAGE_EDITOR_WINDOW_BG:
         return "Image"
+    if window_bg == MAP_EDITOR_WINDOW_BG:
+        return "Map"
+    if window_bg == WORLD_EDITOR_WINDOW_BG:
+        return "World"
     return "Tileset"
 
 
@@ -90,6 +96,10 @@ def _button_border_colors(window_bg):
         return "#D4C48A", "#FFFBEB", "#C8B870"
     if window_bg == IMAGE_EDITOR_WINDOW_BG:
         return "#C4B5D4", "#F9F5FF", "#D8C8E8"
+    if window_bg == MAP_EDITOR_WINDOW_BG:
+        return "#9FCFC8", "#F0FBF9", "#B8DED8"
+    if window_bg == WORLD_EDITOR_WINDOW_BG:
+        return "#D8B4C8", "#FFF8FB", "#E8C8D8"
     return TILESET_BUTTON_BORDER, TILESET_BUTTON_LIGHT, TILESET_BUTTON_DARK
 
 

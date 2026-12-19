@@ -14,6 +14,8 @@ class TestTheme(unittest.TestCase):
         self.assertEqual(theme.style_prefix(theme.SUPERTILE_WINDOW_BG), "Supertile")
         self.assertEqual(theme.style_prefix(theme.TILE_PICKER_BG), "Picker")
         self.assertEqual(theme.style_prefix(theme.IMAGE_EDITOR_WINDOW_BG), "Image")
+        self.assertEqual(theme.style_prefix(theme.MAP_EDITOR_WINDOW_BG), "Map")
+        self.assertEqual(theme.style_prefix(theme.WORLD_EDITOR_WINDOW_BG), "World")
 
     def test_ttk_style_uses_namespaced_prefix(self):
         self.assertEqual(

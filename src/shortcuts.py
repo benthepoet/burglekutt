@@ -23,6 +23,14 @@ Export preview
   Ctrl+S         Save to file
 """
 
+MAP_FILE_HELP = """\
+File (map editor)
+  Ctrl+N       New project
+  Ctrl+O       Load project
+  Ctrl+S       Save project
+  Ctrl+Q       Exit
+"""
+
 TILESET_HELP = """\
 Tileset editor
   Ctrl+Z         Undo
