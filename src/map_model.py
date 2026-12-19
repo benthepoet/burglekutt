@@ -294,3 +294,86 @@ def validate_world(world, screens):
     for link in links:
         validate_link(link, screens)
     return world
+
+
+def resize_world(world, width, height):
+    """Resize the world grid in place, keeping overlapping cells and emptying new ones."""
+    width, height = validate_world_dimensions(width, height)
+    old_width = world["width"]
+    old_height = world["height"]
+    old_cells = world["cells"]
+    cells = []
+    for row in range(height):
+        for col in range(width):
+            if row < old_height and col < old_width:
+                cells.append(old_cells[row * old_width + col])
+            else:
+                cells.append(EMPTY_WORLD_CELL)
+    world["width"] = width
+    world["height"] = height
+    world["cells"] = cells
+    return world
+
+
+def place_world_screen(world, cell_index, screen_index, screen_count):
+    """Put a screen in a world cell, or clear it with EMPTY_WORLD_CELL.
+
+    A screen occupies at most one world cell: placing it again moves it.
+    Returns True if the world changed.
+    """
+    cells = world["cells"]
+    if not _is_int(cell_index) or cell_index < 0 or cell_index >= len(cells):
+        raise IndexError("world cell index out of range")
+    if not _is_int(screen_index):
+        raise ValueError("screen index must be an integer")
+    if screen_index != EMPTY_WORLD_CELL and (screen_index < 0 or screen_index >= screen_count):
+        raise ValueError("screen index out of range")
+    if cells[cell_index] == screen_index:
+        return False
+    if screen_index != EMPTY_WORLD_CELL:
+        for index, value in enumerate(cells):
+            if value == screen_index:
+                cells[index] = EMPTY_WORLD_CELL
+    cells[cell_index] = screen_index
+    return True
+
+
+def world_cell_of_screen(world, screen_index):
+    """Return the world cell holding screen_index, or None if it is not placed."""
+    try:
+        return world["cells"].index(screen_index)
+    except ValueError:
+        return None
+
+
+def links_for_screen(world, name):
+    """Return links whose source or destination is the named screen."""
+    return [link for link in world["links"] if name in (link["from"], link["to"])]
+
+
+def remap_world_for_removed_screen(world, removed_index, removed_name):
+    """Fix the world after a screen is deleted and later screens shift down.
+
+    Cells holding the removed screen become empty, later indices are
+    decremented, and links to or from the removed screen are dropped.
+    """
+    cells = world["cells"]
+    for index, value in enumerate(cells):
+        if value == removed_index:
+            cells[index] = EMPTY_WORLD_CELL
+        elif value > removed_index:
+            cells[index] = value - 1
+    world["links"] = [
+        link for link in world["links"] if removed_name not in (link["from"], link["to"])
+    ]
+    return world
+
+
+def rename_screen_in_links(world, old_name, new_name):
+    """Point links at a screen's new name."""
+    for link in world["links"]:
+        if link["from"] == old_name:
+            link["from"] = new_name
+        if link["to"] == old_name:
+            link["to"] = new_name
+    return world

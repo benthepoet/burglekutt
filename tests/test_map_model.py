@@ -15,6 +15,12 @@ from map_model import (
     WORLD_MAX_WIDTH,
     empty_screen,
     empty_world,
+    links_for_screen,
+    place_world_screen,
+    remap_world_for_removed_screen,
+    rename_screen_in_links,
+    resize_world,
+    world_cell_of_screen,
     remap_screens_for_removed_supertile,
     resize_screen,
     screen_name_for_index,
@@ -159,6 +165,44 @@ class TestWorld(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 validate_link(bad, self.screens)
+
+    def test_resize_world_keeps_overlap(self):
+        world = empty_world(2, 2)
+        world["cells"] = [0, 1, EMPTY_WORLD_CELL, EMPTY_WORLD_CELL]
+        resize_world(world, 3, 1)
+        self.assertEqual(world["cells"], [0, 1, EMPTY_WORLD_CELL])
+        with self.assertRaises(ValueError):
+            resize_world(world, 17, 1)
+
+    def test_place_world_screen_moves_existing_placement(self):
+        world = empty_world(3, 1)
+        self.assertTrue(place_world_screen(world, 0, 1, 2))
+        self.assertTrue(place_world_screen(world, 2, 1, 2))
+        self.assertEqual(world["cells"], [EMPTY_WORLD_CELL, EMPTY_WORLD_CELL, 1])
+        self.assertFalse(place_world_screen(world, 2, 1, 2))
+        self.assertEqual(world_cell_of_screen(world, 1), 2)
+        self.assertIsNone(world_cell_of_screen(world, 0))
+        self.assertTrue(place_world_screen(world, 2, EMPTY_WORLD_CELL, 2))
+        with self.assertRaises(ValueError):
+            place_world_screen(world, 0, 2, 2)
+        with self.assertRaises(IndexError):
+            place_world_screen(world, 3, 0, 2)
+
+    def test_remap_world_for_removed_screen(self):
+        world = empty_world(3, 1)
+        world["cells"] = [0, 1, 2]
+        world["links"] = [_link(), _link(**{"from": "B", "to": "C"}), _link(to="C")]
+        remap_world_for_removed_screen(world, 1, "B")
+        self.assertEqual(world["cells"], [0, EMPTY_WORLD_CELL, 1])
+        self.assertEqual(world["links"], [_link(to="C")])
+
+    def test_rename_screen_in_links(self):
+        world = empty_world()
+        world["links"] = [_link(), _link(**{"from": "B", "to": "B"})]
+        rename_screen_in_links(world, "B", "Z")
+        self.assertEqual([(l["from"], l["to"]) for l in world["links"]], [("A", "Z"), ("Z", "Z")])
+        self.assertEqual(len(links_for_screen(world, "Z")), 2)
+        self.assertEqual(len(links_for_screen(world, "A")), 1)
 
     def test_world_validates_links(self):
         world = empty_world()
