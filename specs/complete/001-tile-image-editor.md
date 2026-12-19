@@ -1,6 +1,6 @@
 # 001: Tile Image Editor
 
-**Status:** Proposed
+**Status:** Complete
 **Priority:** High (user priority: title screen)
 **Depends on:** Tile editor (complete)
 
