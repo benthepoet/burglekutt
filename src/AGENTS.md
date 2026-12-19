@@ -19,13 +19,14 @@
 src/
 ├── editor.py              # App coordinator: Project + three editor windows
 ├── project.py            # Graphics project state + change notifications
-├── project_io.py         # JSON save/load (version 2, tile_images)
+├── project_io.py         # JSON save/load (version 3: tile_images, screens, world)
 ├── tileset_editor.py      # Tileset editor window
 ├── metatile_editor.py     # Metatile editor window
 ├── supertile_editor.py    # Supertile editor window
 ├── tile_canvas.py        # 8×8 grid + per-row fg/bg swatch column
 ├── tile_picker.py        # 16×16 picker window for tiles (256 slots)
 ├── metatile_picker.py     # Picker for metatiles (up to 256)
+├── supertile_picker.py    # Picker for supertiles (screen cell assignment)
 ├── composite.py          # Resolve metatile/supertile preview pixels
 ├── pixel_canvas.py       # PhotoImage rendering for composites/thumbnails
 ├── tile_model.py         # Tile / metatile / supertile structs, validation
@@ -45,7 +46,7 @@ src/
 ├── image_model.py        # Tile image structs, validation, unique-tile budget
 ├── image_export.py       # Tile-image dedupe, local remap, patterns/colors/map
 ├── map_editor.py         # Map/screen editor entry (spec 002; opens screen + world windows)
-├── map_editor_window.py  # Screen editor and world editor windows (Phase 1 shell)
+├── map_editor_window.py  # Screen editor (Phase 2) and world editor (shell) windows
 ├── map_model.py          # Screen/world/link structs and validation
 ├── screen_editor.py      # (follow-on)
 └── world_editor.py       # (follow-on)
@@ -67,6 +68,7 @@ Keep business logic out of `editor.py` when it can live in pure, testable module
 | Canvas | `tile_canvas.py` | 8×8 tile grid + per-row fg/bg column |
 | Tile picker | `tile_picker.py` | 16×16 grid at `PICKER_TILE_SCALE_*`; accent border on active slot |
 | Metatile picker | `metatile_picker.py` | Thumbnail grid for defined metatiles (up to 256) |
+| Supertile picker | `supertile_picker.py` | Thumbnail grid for defined supertiles; assigns or clears a screen cell |
 | Theme | `theme.py` | Per-window tints, namespaced ttk styles |
 | Palette | `palette.py` | TMS9918 color constants, palette popup/panel |
 | Line colors | `line_color_dialogs.py` | Fill-all-rows and copy-row-colors dialogs |
@@ -92,7 +94,7 @@ Keep business logic out of `editor.py` when it can live in pure, testable module
 8. **Deep copy** — Mutate snapshots via `copy.deepcopy` or dedicated helpers before commit.
 9. **Live cascade** — Editor windows read from `Project` only; never stale cached composites after upstream edits.
 10. **Tile image Graphics II** — Memory-reduced mode: **`width × height` ≤ 256** cells and **≤ 256 unique tiles** per image (not 768). Exported image tilesets always include paired pattern + color-table bytes (8 per tile); layout map uses local indices 0–255 only.
-11. **Map screens** — A screen is a grid of supertile indices, at most **4×3 supertiles** (256×192 px, the full display); default 4×3. World grid is at most 16×16 screens; `-1` marks an empty world cell. Links use types `door` / `stairs` / `edge`, reference screens by name, and `position` is a supertile cell index in the source screen.
+11. **Map screens** — A screen is a grid of supertile indices, at most **4×3 supertiles** (256×192 px, the full display); default 4×3. `-1` marks an empty screen cell (new screens start empty). Removing a supertile empties cells that used it and shifts later indices down (`remap_screens_for_removed_supertile`). World grid is at most 16×16 screens; `-1` marks an empty world cell. Links use types `door` / `stairs` / `edge`, reference screens by name, and `position` is a supertile cell index in the source screen.
 
 ## Coding standards
 
@@ -232,6 +234,7 @@ Label patterns:
 | Tile image editor geometry | `test_image_editor_window.py` |
 | Tile image model | `test_image_model.py` |
 | Map screen/world/link model | `test_map_model.py` |
+| Screen editor and supertile picker geometry | `test_map_editor_window.py` |
 
 ## Commands
 

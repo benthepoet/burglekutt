@@ -10,6 +10,18 @@ from image_model import (
     validate_unique_tile_count,
     validate_unique_tile_image_name,
 )
+from map_model import (
+    EMPTY_SCREEN_CELL,
+    EMPTY_WORLD_CELL,
+    MAX_SCREENS,
+    empty_screen,
+    empty_world,
+    validate_link,
+    validate_screen_cell,
+    validate_screen_dimensions,
+    validate_unique_screen_name,
+    validate_world_dimensions,
+)
 from tile_model import (
     METATILE_COUNT,
     SUPERTILE_CELL_COUNT,
@@ -29,7 +41,7 @@ from tile_model import (
     validate_tile_name,
 )
 
-PROJECT_VERSION = 2
+PROJECT_VERSION = 3
 
 
 def _coerce_bit(value):
@@ -162,6 +174,69 @@ def _normalize_tile_image(raw, images_so_far):
     return image
 
 
+def _normalize_screen(raw, screens_so_far, supertile_count):
+    """Parse one screen; cells that are not valid supertile indices become empty."""
+    if not isinstance(raw, dict):
+        raise ValueError("screen must be an object")
+    name = validate_unique_screen_name(raw.get("name", ""), screens_so_far)
+    width, height = validate_screen_dimensions(raw.get("width"), raw.get("height"))
+    raw_cells = raw.get("cells", [])
+    if not isinstance(raw_cells, list):
+        raw_cells = []
+    cells = []
+    for index in range(width * height):
+        value = EMPTY_SCREEN_CELL
+        if index < len(raw_cells):
+            try:
+                value = validate_screen_cell(raw_cells[index], supertile_count)
+            except ValueError:
+                pass
+        cells.append(value)
+    screen = empty_screen(name, width, height)
+    screen["cells"] = cells
+    return screen
+
+
+def _normalize_world(raw, screens):
+    """Parse the world; out-of-range cells become empty, bad links are rejected."""
+    if not isinstance(raw, dict):
+        return empty_world()
+    width, height = validate_world_dimensions(raw.get("width"), raw.get("height"))
+    raw_cells = raw.get("cells", [])
+    if not isinstance(raw_cells, list):
+        raw_cells = []
+    cells = []
+    for index in range(width * height):
+        value = EMPTY_WORLD_CELL
+        if index < len(raw_cells):
+            candidate = raw_cells[index]
+            if (
+                isinstance(candidate, int)
+                and not isinstance(candidate, bool)
+                and 0 <= candidate < len(screens)
+            ):
+                value = candidate
+        cells.append(value)
+    raw_links = raw.get("links", [])
+    if not isinstance(raw_links, list):
+        raw_links = []
+    links = []
+    for link in raw_links:
+        validate_link(link, screens)
+        links.append(
+            {
+                "from": link["from"],
+                "to": link["to"],
+                "type": link["type"],
+                "position": link["position"],
+            }
+        )
+    world = empty_world(width, height)
+    world["cells"] = cells
+    world["links"] = links
+    return world
+
+
 def project_to_dict(project):
     """Serialize a Project to a versioned JSON-friendly dict."""
     return {
@@ -170,6 +245,8 @@ def project_to_dict(project):
         "metatiles": project.metatiles,
         "supertiles": project.supertiles,
         "tile_images": project.tile_images,
+        "screens": project.screens,
+        "world": project.world,
     }
 
 
@@ -223,12 +300,25 @@ def parse_project_dict(data):
     for raw in raw_images:
         tile_images.append(_normalize_tile_image(raw, tile_images))
 
+    raw_screens = data.get("screens", [])
+    if not isinstance(raw_screens, list):
+        raw_screens = []
+    if len(raw_screens) > MAX_SCREENS:
+        raise ValueError("too many screens")
+    screens = []
+    for raw in raw_screens:
+        screens.append(_normalize_screen(raw, screens, len(supertiles)))
+
+    world = _normalize_world(data.get("world"), screens)
+
     return {
         "version": PROJECT_VERSION,
         "tiles": tiles,
         "metatiles": metatiles,
         "supertiles": supertiles,
         "tile_images": tile_images,
+        "screens": screens,
+        "world": world,
     }
 
 

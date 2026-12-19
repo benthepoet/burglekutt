@@ -8,6 +8,14 @@ from image_model import (
     unused_tile_image_name,
     validate_unique_tile_image_name,
 )
+from map_model import (
+    EMPTY_SCREEN_CELL,
+    empty_screen,
+    empty_world,
+    remap_screens_for_removed_supertile,
+    resize_screen,
+    set_screen_cell,
+)
 from tile_model import (
     METATILE_COUNT,
     SUPERTILE_COUNT,
@@ -40,6 +48,8 @@ class ChangeEvent:
     ACTIVE_SUPERTILE_CHANGED = "active_supertile_changed"
     TILE_IMAGE_CHANGED = "tile_image_changed"
     ACTIVE_TILE_IMAGE_CHANGED = "active_tile_image_changed"
+    SCREEN_CHANGED = "screen_changed"
+    ACTIVE_SCREEN_CHANGED = "active_screen_changed"
     PROJECT_LOADED = "project_loaded"
 
     def __init__(self, kind, index=0):
@@ -57,6 +67,9 @@ class Project:
         self.active_supertile_index = 0
         self.tile_images = [default_tile_image()]
         self.active_tile_image_index = 0
+        self.screens = [empty_screen()]
+        self.active_screen_index = 0
+        self.world = empty_world()
         self._listeners = []
 
     def get_tile(self, index):
@@ -96,6 +109,34 @@ class Project:
         if not self.tile_images:
             raise IndexError("no tile images defined")
         return self.tile_images[self.active_tile_image_index]
+
+    def get_screen(self, index):
+        if index < 0 or index >= len(self.screens):
+            raise IndexError("screen index out of range")
+        return self.screens[index]
+
+    def get_active_screen(self):
+        if not self.screens:
+            raise IndexError("no screens defined")
+        return self.screens[self.active_screen_index]
+
+    def set_screen_cell(self, screen_index, cell_index, value):
+        """Set a screen cell to a supertile index or EMPTY_SCREEN_CELL."""
+        screen = self.get_screen(screen_index)
+        set_screen_cell(screen, cell_index, value, len(self.supertiles))
+        self.notify(ChangeEvent(ChangeEvent.SCREEN_CHANGED, screen_index))
+
+    def clear_screen(self, index):
+        """Empty every cell of a screen."""
+        screen = self.get_screen(index)
+        screen["cells"] = [EMPTY_SCREEN_CELL] * len(screen["cells"])
+        self.notify(ChangeEvent(ChangeEvent.SCREEN_CHANGED, index))
+
+    def resize_screen_at(self, index, width, height):
+        screen = self.get_screen(index)
+        resize_screen(screen, width, height)
+        self.notify(ChangeEvent(ChangeEvent.SCREEN_CHANGED, index))
+        return screen
 
     def set_active_tile_image_index(self, index):
         if index < 0 or index >= len(self.tile_images):
@@ -243,6 +284,7 @@ class Project:
         if index < 0 or index >= len(self.supertiles):
             raise IndexError("supertile index out of range")
         del self.supertiles[index]
+        changed_screens = remap_screens_for_removed_supertile(self.screens, index)
         if not self.supertiles:
             self.active_supertile_index = 0
         elif self.active_supertile_index >= len(self.supertiles):
@@ -250,6 +292,8 @@ class Project:
         elif index < self.active_supertile_index:
             self.active_supertile_index -= 1
         self.notify(ChangeEvent(ChangeEvent.SUPERTILE_CHANGED, index))
+        for screen_index in changed_screens:
+            self.notify(ChangeEvent(ChangeEvent.SCREEN_CHANGED, screen_index))
         if self.supertiles:
             self.notify(
                 ChangeEvent(
@@ -441,6 +485,10 @@ class Project:
         self.active_metatile_index = 0 if self.metatiles else 0
         self.active_supertile_index = 0 if self.supertiles else 0
         self.active_tile_image_index = 0
+        screens = data.get("screens") or []
+        self.screens = screens if screens else [empty_screen()]
+        self.active_screen_index = 0
+        self.world = data.get("world") or empty_world()
         self.notify(ChangeEvent(ChangeEvent.PROJECT_LOADED))
 
     def reset(self):
@@ -453,4 +501,7 @@ class Project:
         self.active_supertile_index = 0
         self.tile_images = [default_tile_image()]
         self.active_tile_image_index = 0
+        self.screens = [empty_screen()]
+        self.active_screen_index = 0
+        self.world = empty_world()
         self.notify(ChangeEvent(ChangeEvent.PROJECT_LOADED))

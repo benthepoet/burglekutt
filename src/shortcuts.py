@@ -31,6 +31,13 @@ File (map editor)
   Ctrl+Q       Exit
 """
 
+MAP_SCREEN_HELP = """\
+Screen editor
+  Left click     Pick a supertile for the cell
+  Right click    Clear the cell
+  Escape         Close the supertile picker
+"""
+
 TILESET_HELP = """\
 Tileset editor
   Ctrl+Z         Undo
