@@ -49,6 +49,16 @@ Supertile editor
   Delete         Remove supertile
 """
 
+IMAGE_HELP = """\
+Tile image editor
+  Left drag      Paint pixels (shared cells get their own tile)
+  Right drag     Erase pixels
+  F2             Rename image (list focused)
+  Delete         Remove image (list focused)
+  +  /  =        Zoom in (canvas focused)
+  -              Zoom out (canvas focused)
+"""
+
 
 def bind_sequence(root, sequence, callback):
     """Bind a keyboard sequence on a top-level window."""

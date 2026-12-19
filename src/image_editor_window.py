@@ -144,8 +144,16 @@ class ImageEditorWindow:
         image_menu = tk.Menu(menubar, tearoff=0)
         menubar.add_cascade(label="Image", menu=image_menu)
         image_menu.add_command(label="Add…", command=self._add_image)
-        image_menu.add_command(label="Remove", command=self._remove_image)
-        image_menu.add_command(label="Rename…", command=self._rename_image)
+        image_menu.add_command(
+            label="Remove",
+            accelerator="Delete",
+            command=self._remove_image,
+        )
+        image_menu.add_command(
+            label="Rename…",
+            accelerator="F2",
+            command=self._rename_image,
+        )
         image_menu.add_separator()
         image_menu.add_command(
             label="Set Dimensions…",
@@ -706,12 +714,18 @@ class ImageEditorWindow:
             self.coordinator.save_project_dialog()
 
     def _show_shortcuts(self, _event=None):
-        shortcuts.show_shortcuts_help(self.root, shortcuts.COMMON_HELP.strip())
+        text = "\n".join(
+            [
+                shortcuts.COMMON_HELP.strip(),
+                shortcuts.IMAGE_HELP.strip(),
+            ]
+        )
+        shortcuts.show_shortcuts_help(self.root, text)
 
     def _show_about(self, _event=None):
         messagebox.showinfo(
             "About burglekutt",
-            "burglekutt — TI-99 tile image editor\nPhase 4: project I/O and export",
+            "burglekutt — TI-99 tile image editor\nPhase 5: tile image editor complete",
         )
 
     def _on_close(self, _event=None):

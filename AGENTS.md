@@ -14,7 +14,7 @@ Guidance for AI agents working on **burglekutt** — a TI-99/4A Zelda-like game 
 
 ## Project overview
 
-**burglekutt** — a desktop authoring toolchain for a TI-99/4A Zelda-like game. Three apps: tile editor (complete), tile image editor (next), map/screen editor (follow-on). Targets memory-reduced Graphics II (256 unique tiles, not 768).
+**burglekutt** — a desktop authoring toolchain for a TI-99/4A Zelda-like game. Three apps: tile editor (complete), tile image editor (complete), map/screen editor (next). Targets memory-reduced Graphics II (256 unique tiles, not 768).
 
 ## Repository layout
 
